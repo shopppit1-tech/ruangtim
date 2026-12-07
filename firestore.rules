@@ -82,6 +82,7 @@ service cloud.firestore {
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
         (!('senderPhotoUrl' in data) || (data.senderPhotoUrl is string && data.senderPhotoUrl.size() <= 500)) &&
         data.senderRole in ['BOSS', 'EMPLOYEE'] &&
+        (!('visibility' in data) || data.visibility in ['all', 'owner']) &&
         data.type in ['CHAT', 'COMMAND', 'STATUS_UPDATE'] &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 1500 &&
         (!('priority' in data) || data.priority in ['NORMAL', 'URGENT']) &&
@@ -248,21 +249,35 @@ service cloud.firestore {
           (request.auth.uid == memberId || isTeamOwner(teamId));
       }
 
-      // --- 5. Real-time Chat Messages & Broadcast Commands ---
+      // --- 5. Broadcast owner messages + private member replies ---
+      // visibility 'all' (pesan/perintah pemilik) dan COMMAND lama: semua anggota.
+      // Balasan anggota (visibility 'owner' atau data lama tanpa visibility):
+      // hanya pemilik tim dan penulisnya. Anggota lain tidak bisa get/list.
       match /messages/{messageId} {
-        allow get: if isValidId(teamId) && isValidId(messageId) && isTeamMember(teamId);
-        allow list: if isValidId(teamId) && isTeamMember(teamId);
+        allow get: if isValidId(teamId) && isValidId(messageId) && isTeamMember(teamId) &&
+          (isTeamOwner(teamId) ||
+           existing().senderId == request.auth.uid ||
+           existing().type == 'COMMAND' ||
+           existing().visibility == 'all');
+        allow list: if isValidId(teamId) && isTeamMember(teamId) &&
+          (isTeamOwner(teamId) ||
+           existing().senderId == request.auth.uid ||
+           existing().type == 'COMMAND' ||
+           existing().visibility == 'all');
 
         allow create: if isSignedIn() &&
           isValidId(teamId) &&
           isValidId(messageId) &&
           isTeamMember(teamId) &&
           incoming().senderId == request.auth.uid &&
+          // Pemilik selalu broadcast ke semua anggota; anggota selalu privat ke pemilik.
+          (!('visibility' in incoming()) ||
+            incoming().visibility == (getTeam(teamId).data.ownerId == request.auth.uid ? 'all' : 'owner')) &&
           (incoming().type != 'COMMAND' ||
             getTeam(teamId).data.ownerId == request.auth.uid ||
             get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'BOSS') &&
           incoming().keys().hasAll(['senderId', 'senderName', 'senderRole', 'type', 'text', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['senderId', 'senderName', 'senderPhotoUrl', 'senderRole', 'type', 'text', 'priority', 'commandId', 'responseAction', 'replyToId', 'replyToSenderName', 'replyToText', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['senderId', 'senderName', 'senderPhotoUrl', 'senderRole', 'visibility', 'type', 'text', 'priority', 'commandId', 'responseAction', 'replyToId', 'replyToSenderName', 'replyToText', 'createdAt', 'updatedAt']) &&
           incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
           isValidMessage(incoming());
@@ -275,9 +290,12 @@ service cloud.firestore {
       }
 
       // --- 6. Employee Task Responses (Ready / Completion Report) ---
+      // Status siap/selesai bersifat privat: hanya pemilik dan anggota itu sendiri.
       match /taskResponses/{responseId} {
-        allow get: if isValidId(teamId) && isValidId(responseId) && isTeamMember(teamId);
-        allow list: if isValidId(teamId) && isTeamMember(teamId);
+        allow get: if isValidId(teamId) && isValidId(responseId) && isTeamMember(teamId) &&
+          (isTeamOwner(teamId) || existing().userId == request.auth.uid);
+        allow list: if isValidId(teamId) && isTeamMember(teamId) &&
+          (isTeamOwner(teamId) || existing().userId == request.auth.uid);
 
         allow create: if isSignedIn() &&
           isValidId(teamId) &&

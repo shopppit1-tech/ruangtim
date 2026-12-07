@@ -4,6 +4,9 @@ export type MemberRole = 'BOSS' | 'EMPLOYEE'
 export type MessageType = 'CHAT' | 'COMMAND' | 'STATUS_UPDATE'
 export type CommandPriority = 'NORMAL' | 'URGENT'
 export type ResponseStatus = 'READY' | 'DONE'
+// 'all' = pesan/perintah pemilik, terlihat semua anggota.
+// 'owner' = balasan anggota, hanya terlihat pemilik dan penulisnya.
+export type MessageVisibility = 'all' | 'owner'
 
 export interface UserProfile {
   userId: string
@@ -43,6 +46,7 @@ export interface TeamMessage {
   senderName: string
   senderPhotoUrl?: string
   senderRole: MemberRole
+  visibility?: MessageVisibility
   type: MessageType
   text: string
   priority?: CommandPriority

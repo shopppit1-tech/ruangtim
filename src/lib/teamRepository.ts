@@ -12,11 +12,12 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type DocumentReference,
   type Unsubscribe,
 } from 'firebase/firestore'
 import type { User } from 'firebase/auth'
 import { firestore } from './firebase'
-import type { CommandPriority, MemberRole, ResponseStatus, TaskResponse, Team, TeamMember, TeamMessage, UserProfile } from '../types/models'
+import type { CommandPriority, MemberRole, MessageVisibility, ResponseStatus, TaskResponse, Team, TeamMember, TeamMessage, UserProfile } from '../types/models'
 
 function db() {
   if (!firestore) throw new Error('Firebase belum dikonfigurasi. Lengkapi environment VITE_FIREBASE_* terlebih dahulu.')
@@ -63,11 +64,51 @@ export function observeTeamMembers(teamId: string, next: (members: TeamMember[])
     next(members)
   }, error)
 }
-export function observeMessages(teamId: string, next: (messages: TeamMessage[]) => void, error: (e: Error) => void): Unsubscribe {
-  return onSnapshot(query(collection(db(), 'teams', teamId, 'messages'), orderBy('createdAt', 'asc')), snap => next(snap.docs.map(item => asMessage(item.id, item.data()))), error)
+// Model visibilitas percakapan:
+// - Pesan/perintah pemilik (visibility 'all', termasuk COMMAND lama) terlihat semua anggota.
+// - Balasan anggota (visibility 'owner', termasuk data lama tanpa field visibility)
+//   hanya terlihat pemilik dan penulisnya. Anggota lain tidak pernah menerimanya,
+//   baik lewat query ini maupun firestore.rules.
+// Pemilik membaca seluruh koleksi; anggota biasa menjalankan query terpisah yang
+// masing-masing sesuai aturan rules, lalu hasilnya digabung dan diurutkan di klien.
+export function observeMessages(teamId: string, viewerUid: string, isOwner: boolean, next: (messages: TeamMessage[]) => void, error: (e: Error) => void): Unsubscribe {
+  const messagesRef = collection(db(), 'teams', teamId, 'messages')
+  if (isOwner) {
+    return onSnapshot(query(messagesRef, orderBy('createdAt', 'asc')), snap => next(snap.docs.map(item => asMessage(item.id, item.data()))), error)
+  }
+  const buckets = new Map<string, TeamMessage[]>()
+  const emit = () => {
+    const merged = new Map<string, TeamMessage>()
+    for (const list of buckets.values()) for (const message of list) merged.set(message.id, message)
+    next([...merged.values()].sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0)))
+  }
+  const stops = [
+    // Pesan/perintah pemilik untuk semua anggota.
+    onSnapshot(query(messagesRef, where('visibility', '==', 'all')), snap => { buckets.set('all', snap.docs.map(item => asMessage(item.id, item.data()))); emit() }, error),
+    // Perintah lama sebelum field visibility ada (COMMAND selalu broadcast pemilik).
+    onSnapshot(query(messagesRef, where('type', '==', 'COMMAND')), snap => { buckets.set('commands', snap.docs.map(item => asMessage(item.id, item.data()))); emit() }, error),
+    // Balasan anggota ini sendiri saja.
+    onSnapshot(query(messagesRef, where('senderId', '==', viewerUid)), snap => { buckets.set('own', snap.docs.map(item => asMessage(item.id, item.data()))); emit() }, error),
+  ]
+  return () => stops.forEach(stop => stop())
 }
-export function observeTaskResponses(teamId: string, next: (responses: TaskResponse[]) => void, error: (e: Error) => void): Unsubscribe {
-  return onSnapshot(collection(db(), 'teams', teamId, 'taskResponses'), snap => next(snap.docs.map(item => asResponse(item.id, item.data()))), error)
+export function observeTaskResponses(teamId: string, viewerUid: string, isOwner: boolean, next: (responses: TaskResponse[]) => void, error: (e: Error) => void): Unsubscribe {
+  const responsesRef = collection(db(), 'teams', teamId, 'taskResponses')
+  // Status siap/selesai: pemilik melihat semua, anggota hanya statusnya sendiri.
+  const responsesQuery = isOwner ? responsesRef : query(responsesRef, where('userId', '==', viewerUid))
+  return onSnapshot(responsesQuery, snap => next(snap.docs.map(item => asResponse(item.id, item.data()))), error)
+}
+
+// Tulis pesan dengan field visibility. Bila firestore.rules versi baru belum
+// dipublikasikan, rules lama menolak field baru; dalam hal itu ulangi tanpa
+// field visibility agar pengiriman tidak rusak (data tanpa visibility tetap
+// diperlakukan privat pemilik+penulis oleh rules baru).
+async function setMessageWithVisibility(ref: DocumentReference, payload: Record<string, unknown>, visibility: MessageVisibility) {
+  try {
+    await setDoc(ref, { ...payload, visibility })
+  } catch {
+    await setDoc(ref, payload)
+  }
 }
 
 function makeJoinCode() {
@@ -144,43 +185,53 @@ export async function setMemberRole(teamId: string, memberId: string, role: Memb
   await updateDoc(doc(db(), 'teams', teamId, 'members', memberId), { role, updatedAt: serverTimestamp() })
 }
 
-export async function sendChatMessage(user: User, role: MemberRole, teamId: string, text: string, reply?: TeamMessage) {
+export async function sendChatMessage(user: User, role: MemberRole, teamId: string, text: string, reply?: TeamMessage, isOwner = false) {
   const clean = text.trim().slice(0, 1500)
   if (!clean) throw new Error('Pesan tidak boleh kosong.')
   const ref = doc(collection(db(), 'teams', teamId, 'messages'))
-  await setDoc(ref, { senderId: user.uid, senderName: displayName(user), ...(photoUrl(user) ? { senderPhotoUrl: photoUrl(user) } : {}), senderRole: role, type: 'CHAT', text: clean, ...(reply ? { replyToId: reply.id, replyToSenderName: reply.senderName.slice(0, 80), replyToText: reply.text.slice(0, 300) } : {}), createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+  // Pesan pemilik terkirim ke semua anggota; balasan anggota hanya ke pemilik.
+  await setMessageWithVisibility(ref, { senderId: user.uid, senderName: displayName(user), ...(photoUrl(user) ? { senderPhotoUrl: photoUrl(user) } : {}), senderRole: role, type: 'CHAT', text: clean, ...(reply ? { replyToId: reply.id, replyToSenderName: reply.senderName.slice(0, 80), replyToText: reply.text.slice(0, 300) } : {}), createdAt: serverTimestamp(), updatedAt: serverTimestamp() }, isOwner ? 'all' : 'owner')
 }
 
 export async function sendCommand(user: User, teamId: string, text: string, priority: CommandPriority) {
   const clean = text.trim().slice(0, 1500)
   if (!clean) throw new Error('Perintah tugas tidak boleh kosong.')
-  await setDoc(doc(collection(db(), 'teams', teamId, 'messages')), { senderId: user.uid, senderName: displayName(user), ...(photoUrl(user) ? { senderPhotoUrl: photoUrl(user) } : {}), senderRole: 'BOSS', type: 'COMMAND', text: clean, priority, createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+  await setMessageWithVisibility(doc(collection(db(), 'teams', teamId, 'messages')), { senderId: user.uid, senderName: displayName(user), ...(photoUrl(user) ? { senderPhotoUrl: photoUrl(user) } : {}), senderRole: 'BOSS', type: 'COMMAND', text: clean, priority, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }, 'all')
 }
 
-async function writeStatusUpdate(user: User, teamId: string, command: TeamMessage, role: MemberRole, status: ResponseStatus, text: string) {
+async function writeStatusUpdate(user: User, teamId: string, command: TeamMessage, role: MemberRole, status: ResponseStatus, text: string, isOwner = false) {
   const dbx = db()
   const responseRef = doc(dbx, 'teams', teamId, 'taskResponses', `${command.id}_${user.uid}`)
   const existing = await getDoc(responseRef)
   const now = serverTimestamp()
   const payload = { commandId: command.id, userId: user.uid, displayName: displayName(user), ...(photoUrl(user) ? { photoUrl: photoUrl(user) } : {}), status, ...(status === 'READY' ? { readyAt: now } : { completedAt: now, reportNote: text.trim().slice(0, 1000) }), ...(!existing.exists() ? { createdAt: now } : {}), updatedAt: now }
-  const batch = writeBatch(dbx)
-  batch.set(responseRef, payload, { merge: true })
-  batch.set(doc(collection(dbx, 'teams', teamId, 'messages')), { senderId: user.uid, senderName: displayName(user), ...(photoUrl(user) ? { senderPhotoUrl: photoUrl(user) } : {}), senderRole: role, type: 'STATUS_UPDATE', text: status === 'READY' ? 'Siap mengerjakan tugas!' : text.trim().slice(0, 1000), commandId: command.id, responseAction: status, replyToId: command.id, replyToSenderName: command.senderName.slice(0, 80), replyToText: command.text.slice(0, 300), createdAt: now, updatedAt: now })
-  await batch.commit()
+  const statusMessage = { senderId: user.uid, senderName: displayName(user), ...(photoUrl(user) ? { senderPhotoUrl: photoUrl(user) } : {}), senderRole: role, type: 'STATUS_UPDATE', text: status === 'READY' ? 'Siap mengerjakan tugas!' : text.trim().slice(0, 1000), commandId: command.id, responseAction: status, replyToId: command.id, replyToSenderName: command.senderName.slice(0, 80), replyToText: command.text.slice(0, 300), createdAt: now, updatedAt: now }
+  const commitBatch = async (withVisibility: boolean) => {
+    const batch = writeBatch(dbx)
+    batch.set(responseRef, payload, { merge: true })
+    batch.set(doc(collection(dbx, 'teams', teamId, 'messages')), withVisibility ? { ...statusMessage, visibility: isOwner ? 'all' : 'owner' } : statusMessage)
+    await batch.commit()
+  }
+  try {
+    await commitBatch(true)
+  } catch {
+    // Rules lama belum mengenal field visibility; ulangi tanpa field itu.
+    await commitBatch(false)
+  }
 }
 
-export async function respondReady(user: User, teamId: string, command: TeamMessage, role: MemberRole) {
+export async function respondReady(user: User, teamId: string, command: TeamMessage, role: MemberRole, isOwner = false) {
   const responseId = `${command.id}_${user.uid}`
   const existing = await getDoc(doc(db(), 'teams', teamId, 'taskResponses', responseId))
   if (existing.exists() && existing.data().status === 'DONE') return
   if (existing.exists()) return
-  await writeStatusUpdate(user, teamId, command, role, 'READY', '')
+  await writeStatusUpdate(user, teamId, command, role, 'READY', '', isOwner)
 }
 
-export async function reportDone(user: User, teamId: string, command: TeamMessage, role: MemberRole, note: string) {
+export async function reportDone(user: User, teamId: string, command: TeamMessage, role: MemberRole, note: string, isOwner = false) {
   const clean = note.trim().slice(0, 1000)
   if (!clean) throw new Error('Isi laporan selesai terlebih dahulu.')
-  await writeStatusUpdate(user, teamId, command, role, 'DONE', clean)
+  await writeStatusUpdate(user, teamId, command, role, 'DONE', clean, isOwner)
 }
 
 export async function removeMember(teamId: string, memberUid: string) {
