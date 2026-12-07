@@ -22,8 +22,8 @@ export default defineConfig({
         scope: base,
         display: 'standalone',
         orientation: 'any',
-        theme_color: '#b94e35',
-        background_color: '#f7f4ef',
+        theme_color: '#0f766e',
+        background_color: '#f4f7f6',
         icons: [
           { src: `${base}icons/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: `${base}icons/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
