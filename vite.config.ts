@@ -32,6 +32,7 @@ export default defineConfig({
         navigateFallback: `${base}index.html`,
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         cleanupOutdatedCaches: true,
+        importScripts: ['notification-sw.js'],
         clientsClaim: true,
         skipWaiting: true,
       },
