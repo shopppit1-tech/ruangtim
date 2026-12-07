@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Copy, Crown, KeyRound, LogOut, MoreHorizontal, Save, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react'
+import { BellRing, Copy, Crown, KeyRound, LogOut, MoreHorizontal, Save, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react'
+import { notificationPermission, requestNotificationPermission, unlockNotificationSound, type NotificationPermissionState } from '../../lib/notifications'
 import type { User } from 'firebase/auth'
 import type { Team, TeamMember } from '../../types/models'
 import { Avatar } from '../../components/Avatar'
@@ -21,6 +22,16 @@ export function MembersView({ user, team, members, onSave, onRole, onRemove, fla
   const [target, setTarget] = useState(team.targetEmployees)
   const [saving, setSaving] = useState(false)
   const [menu, setMenu] = useState<string | null>(null)
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>(() => notificationPermission())
+
+  async function enableNotifications() {
+    unlockNotificationSound()
+    const result = await requestNotificationPermission()
+    setNotifPermission(result)
+    if (result === 'granted') flash('Notifikasi aktif. Perintah dan balasan baru akan berbunyi dan bergetar.')
+    else if (result === 'denied') flash('Notifikasi diblokir browser. Izinkan dari pengaturan situs di browser, lalu coba lagi.')
+    else flash('Browser ini tidak mendukung notifikasi sistem; badge dan bunyi di aplikasi tetap aktif.')
+  }
 
   async function save() {
     setSaving(true)
@@ -76,6 +87,7 @@ export function MembersView({ user, team, members, onSave, onRole, onRemove, fla
         </div>
         <div className="account-card">
           <div className="section-heading"><div><h3>Akun kamu</h3><p>{user.displayName || 'Akun Google'}{user.email ? ` · ${user.email}` : ''}</p></div></div>
+          {notifPermission !== 'granted' && <button className="notification-banner-button" onClick={() => void enableNotifications()}><BellRing size={16} /> Aktifkan notifikasi</button>}
           <button className="account-signout" onClick={onSignOut}><LogOut size={16} /> Keluar dari akun</button>
         </div>
         <div className="team-settings-card">
