@@ -178,22 +178,27 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
         isValidId(teamId) &&
-        isValidTeam(incoming()) &&
         incoming().ownerId == existing().ownerId &&
         incoming().joinCode == existing().joinCode &&
-        incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         (
           // Action 1: Owner updates team settings or members
           (existing().ownerId == request.auth.uid &&
+            isValidTeam(incoming()) &&
+            incoming().createdAt == existing().createdAt &&
             incoming().ownerId in incoming().memberUids &&
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'targetEmployees', 'memberUids', 'updatedAt'])) ||
-          // Action 2: Employee joins using valid invite code and atomically registers member profile
+          // Action 2: Employee joins using valid invite code and atomically registers member profile.
+          // Join tidak mensyaratkan isValidTeam penuh agar tim lama (mis. dari Android,
+          // yang mungkin belum punya semua field web) tetap bisa dimasuki anggota baru;
+          // diff hasOnly memastikan hanya memberUids/updatedAt yang berubah.
           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
             existing().joinCode != 'UTAMA' &&
+            incoming().memberUids is list &&
             request.auth.uid in incoming().memberUids &&
             incoming().memberUids.hasAll(existing().memberUids) &&
             incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+            incoming().memberUids.size() <= 50 &&
             exists(/databases/$(database)/documents/teamInvites/$(existing().joinCode)) &&
             existsAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)))
         );

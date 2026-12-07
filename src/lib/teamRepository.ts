@@ -104,20 +104,29 @@ export async function joinTeamByCode(user: User, rawCode: string) {
   const teamId = String(invite.teamId || '')
   if (!teamId) throw new Error('Data undangan tim tidak valid.')
   const teamRef = doc(dbx, 'teams', teamId)
-  const teamSnap = await getDoc(teamRef)
-  if (!teamSnap.exists()) throw new Error('Ruang tim sudah tidak tersedia.')
-  const team = teamSnap.data()
-  if ((team.memberUids as string[] | undefined)?.includes(user.uid)) {
-    await updateDoc(doc(dbx, 'users', user.uid), { activeTeamId: teamId, updatedAt: serverTimestamp() })
-    return teamId
+  // Dokumen tim hanya boleh dibaca pemilik/anggota (firestore.rules), jadi jangan
+  // getDoc tim sebelum bergabung — itu yang menyebabkan "Missing or insufficient
+  // permissions" untuk anggota baru. Cek keanggotaan lewat dokumen anggota sendiri:
+  // dokumen itu hanya terbaca bila akun ini memang sudah jadi anggota tim.
+  try {
+    const memberSnap = await getDoc(doc(dbx, 'teams', teamId, 'members', user.uid))
+    if (memberSnap.exists()) {
+      await updateDoc(doc(dbx, 'users', user.uid), { activeTeamId: teamId, updatedAt: serverTimestamp() })
+      return teamId
+    }
+  } catch {
+    // Belum anggota (permission-denied) — lanjutkan proses bergabung di bawah.
   }
-  if (((team.memberUids as string[] | undefined)?.length ?? 0) >= 50) throw new Error('Tim ini sudah mencapai batas 50 anggota.')
   const batch = writeBatch(dbx)
   const now = serverTimestamp()
   batch.update(teamRef, { memberUids: arrayUnion(user.uid), updatedAt: now })
   batch.set(doc(dbx, 'teams', teamId, 'members', user.uid), { userId: user.uid, displayName: displayName(user), ...(photoUrl(user) ? { photoUrl: photoUrl(user) } : {}), role: 'EMPLOYEE', createdAt: now, updatedAt: now })
   batch.update(doc(dbx, 'users', user.uid), { activeTeamId: teamId, updatedAt: now })
-  await batch.commit()
+  try {
+    await batch.commit()
+  } catch {
+    throw new Error('Gagal bergabung. Kode undangan mungkin sudah tidak berlaku atau tim sudah mencapai batas 50 anggota.')
+  }
   return teamId
 }
 
