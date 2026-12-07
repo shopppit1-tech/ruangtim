@@ -72,8 +72,8 @@ export function observeTaskResponses(teamId: string, next: (responses: TaskRespo
 
 function makeJoinCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const random = crypto.getRandomValues(new Uint8Array(4))
-  return `TK${Array.from(random, byte => chars[byte % chars.length]).join('')}`
+  const random = crypto.getRandomValues(new Uint8Array(12))
+  return `TK${Array.from(random, byte => chars[byte & 31]).join('')}`
 }
 
 export async function createTeam(user: User, teamName: string, targetEmployees: number) {
@@ -88,9 +88,6 @@ export async function createTeam(user: User, teamName: string, targetEmployees: 
   batch.set(teamRef, { name, joinCode, ownerId: user.uid, ownerName, targetEmployees: Math.max(1, Math.min(100, Math.floor(targetEmployees || 10))), memberUids: [user.uid], createdAt: now, updatedAt: now })
   batch.set(doc(dbx, 'teams', teamRef.id, 'members', user.uid), { userId: user.uid, displayName: ownerName, ...(photoUrl(user) ? { photoUrl: photoUrl(user) } : {}), role: 'BOSS', createdAt: now, updatedAt: now })
   batch.set(doc(dbx, 'teamInvites', joinCode), { teamId: teamRef.id, teamName: name, ownerId: user.uid, createdAt: now })
-  const defaultInvite = doc(dbx, 'teamInvites', 'UTAMA')
-  const defaultSnap = await getDoc(defaultInvite)
-  if (!defaultSnap.exists()) batch.set(defaultInvite, { teamId: teamRef.id, teamName: name, ownerId: user.uid, createdAt: now })
   batch.update(doc(dbx, 'users', user.uid), { activeTeamId: teamRef.id, updatedAt: now })
   await batch.commit()
   return teamRef.id
@@ -99,6 +96,7 @@ export async function createTeam(user: User, teamName: string, targetEmployees: 
 export async function joinTeamByCode(user: User, rawCode: string) {
   const code = rawCode.trim().toUpperCase()
   if (!/^[A-Z0-9]{4,16}$/.test(code)) throw new Error('Kode tim harus 4–16 huruf/angka.')
+  if (code === 'UTAMA') throw new Error('Kode undangan lama UTAMA tidak digunakan lagi. Minta kode unik terbaru dari pemilik ruang.')
   const dbx = db()
   const inviteSnap = await getDoc(doc(dbx, 'teamInvites', code))
   if (!inviteSnap.exists()) throw new Error(`Kode tim “${code}” tidak ditemukan.`)

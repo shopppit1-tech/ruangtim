@@ -131,18 +131,27 @@ service cloud.firestore {
 
     // --- 2. Secret Join Code Lookup (No PII, No List) ---
     match /teamInvites/{joinCode} {
-      allow get: if isSignedIn() && isValidId(joinCode);
+      // Legacy UTAMA remains writable only for old Android create flows, but cannot be used to discover/join a workspace.
+      allow get: if isSignedIn() && isValidId(joinCode) && joinCode != 'UTAMA';
       allow list: if false;
 
       allow create: if isSignedIn() &&
         isValidId(joinCode) &&
+        (joinCode != 'UTAMA' || (existsAfter(/databases/$(database)/documents/teams/$(incoming().teamId)) && getAfter(/databases/$(database)/documents/teams/$(incoming().teamId)).data.ownerId == request.auth.uid)) &&
         incoming().ownerId == request.auth.uid &&
         incoming().keys().hasAll(['teamId', 'teamName', 'ownerId', 'createdAt']) &&
         incoming().keys().hasOnly(['teamId', 'teamName', 'ownerId', 'createdAt']) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         isValidTeamInvite(incoming());
 
-      allow update: if false;
+      allow update: if joinCode == 'UTAMA' && isSignedIn() &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['teamId', 'teamName', 'ownerId', 'createdAt']) &&
+        incoming().keys().hasOnly(['teamId', 'teamName', 'ownerId', 'createdAt']) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        isValidTeamInvite(incoming()) &&
+        existsAfter(/databases/$(database)/documents/teams/$(incoming().teamId)) &&
+        getAfter(/databases/$(database)/documents/teams/$(incoming().teamId)).data.ownerId == request.auth.uid;
       allow delete: if isSignedIn() && existing().ownerId == request.auth.uid;
     }
 
@@ -158,6 +167,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         isValidId(teamId) &&
         incoming().ownerId == request.auth.uid &&
+        incoming().joinCode != 'UTAMA' &&
         request.auth.uid in incoming().memberUids &&
         incoming().memberUids.size() == 1 &&
         incoming().keys().hasAll(['name', 'joinCode', 'ownerId', 'ownerName', 'targetEmployees', 'memberUids', 'createdAt', 'updatedAt']) &&
@@ -180,6 +190,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'targetEmployees', 'memberUids', 'updatedAt'])) ||
           // Action 2: Employee joins using valid invite code and atomically registers member profile
           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+            existing().joinCode != 'UTAMA' &&
             request.auth.uid in incoming().memberUids &&
             incoming().memberUids.hasAll(existing().memberUids) &&
             incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
