@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's private Google profile and active workspace selection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "Google account display name." },
+        "email": { "type": "string", "description": "Private Google account email address." },
+        "photoUrl": { "type": "string", "description": "Optional Google profile photo URL." },
+        "activeTeamId": { "type": "string", "description": "Currently selected team ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "TeamInvite": {
+      "title": "TeamInvite",
+      "description": "Invite lookup mapping an uppercase join code to a team ID without exposing PII.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "description": "Target team document ID." },
+        "teamName": { "type": "string", "description": "Team display name." },
+        "ownerId": { "type": "string", "description": "Creator UID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["teamId", "teamName", "ownerId", "createdAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Shared workplace team room containing boss owner and employee members.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Team workspace name." },
+        "joinCode": { "type": "string", "description": "Short uppercase invite code." },
+        "ownerId": { "type": "string", "description": "Boss/Admin UID." },
+        "ownerName": { "type": "string", "description": "Boss/Admin display name." },
+        "targetEmployees": { "type": "integer", "description": "Expected number of employees (default 10)." },
+        "memberUids": { "type": "array", "description": "Bounded list of joined member UIDs (max 50)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["name", "joinCode", "ownerId", "ownerName", "targetEmployees", "memberUids", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Publicly visible member profile within a team (no email PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Member Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Google account display name." },
+        "photoUrl": { "type": "string", "description": "Optional Google profile photo URL." },
+        "role": { "type": "string", "enum": ["BOSS", "EMPLOYEE"], "description": "Member role in the team." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when joined." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "TeamMessage": {
+      "title": "TeamMessage",
+      "description": "Real-time WhatsApp-style chat message, broadcast task command, or status update reply.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "Sender Firebase Auth UID." },
+        "senderName": { "type": "string", "description": "Sender Google display name." },
+        "senderPhotoUrl": { "type": "string", "description": "Optional sender Google photo URL." },
+        "senderRole": { "type": "string", "enum": ["BOSS", "EMPLOYEE"], "description": "Sender role at time of message." },
+        "type": { "type": "string", "enum": ["CHAT", "COMMAND", "STATUS_UPDATE"], "description": "Message category." },
+        "text": { "type": "string", "description": "Chat text, task instruction, or completion report." },
+        "priority": { "type": "string", "enum": ["NORMAL", "URGENT"], "description": "Optional priority for task commands." },
+        "commandId": { "type": "string", "description": "Referenced command ID for status updates." },
+        "responseAction": { "type": "string", "enum": ["READY", "DONE"], "description": "Action type for status update bubbles." },
+        "replyToId": { "type": "string", "description": "Quoted message ID." },
+        "replyToSenderName": { "type": "string", "description": "Quoted sender display name." },
+        "replyToText": { "type": "string", "description": "Quoted message excerpt." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["senderId", "senderName", "senderRole", "type", "text", "createdAt", "updatedAt"]
+    },
+    "TaskResponse": {
+      "title": "TaskResponse",
+      "description": "Per-employee execution state (READY or DONE with report) for a specific command.",
+      "type": "object",
+      "properties": {
+        "commandId": { "type": "string", "description": "Referenced COMMAND message ID." },
+        "userId": { "type": "string", "description": "Responding employee UID." },
+        "displayName": { "type": "string", "description": "Employee Google display name." },
+        "photoUrl": { "type": "string", "description": "Optional Google photo URL." },
+        "status": { "type": "string", "enum": ["READY", "DONE"], "description": "Current execution status." },
+        "reportNote": { "type": "string", "description": "Completion report text submitted by employee." },
+        "readyAt": { "type": "string", "format": "date-time", "description": "Timestamp when marked ready." },
+        "completedAt": { "type": "string", "format": "date-time", "description": "Timestamp when reported done." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["commandId", "userId", "displayName", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private Google user profile and active team ID."
+    },
+    "/teamInvites/{joinCode}": {
+      "schema": { "$ref": "#/entities/TeamInvite" },
+      "description": "Invite code lookup mapping joinCode to teamId."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Team workspace root document."
+    },
+    "/teams/{teamId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Team members roster with Google names and roles."
+    },
+    "/teams/{teamId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/TeamMessage" },
+      "description": "Real-time team chat stream and broadcast task commands."
+    },
+    "/teams/{teamId}/taskResponses/{responseId}": {
+      "schema": { "$ref": "#/entities/TaskResponse" },
+      "description": "Employee readiness and completion reports keyed by commandId_userId."
+    }
+  }
+}

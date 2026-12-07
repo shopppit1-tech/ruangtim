@@ -1,0 +1,71 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { AlertTriangle, Check, CheckCheck, CircleCheck, Clock3, CornerUpLeft, Send, X } from 'lucide-react'
+import type { User } from 'firebase/auth'
+import type { MemberRole, TaskResponse, Team, TeamMember, TeamMessage } from '../../types/models'
+import { Avatar } from '../../components/Avatar'
+
+interface Props {
+  user: User; team: Team; role: MemberRole; messages: TeamMessage[]; members: TeamMember[]; responses: TaskResponse[]
+  onChat: (text: string, reply?: TeamMessage) => Promise<void>; onCommand: (text: string, urgent: boolean) => Promise<void>
+  onReady: (command: TeamMessage) => Promise<void>; onDone: (command: TeamMessage, note: string) => Promise<void>
+}
+const time = (date?: TeamMessage['createdAt']) => date?.toDate().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) || 'baru saja'
+
+export function ChatView({ user, team, role, messages, members, responses, onChat, onCommand, onReady, onDone }: Props) {
+  const [text, setText] = useState('')
+  const [commandMode, setCommandMode] = useState(role === 'BOSS')
+  const [urgent, setUrgent] = useState(false)
+  const [reply, setReply] = useState<TeamMessage | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [reporting, setReporting] = useState<TeamMessage | null>(null)
+  const [reportNote, setReportNote] = useState('')
+  const bottomRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages.length])
+  async function send(event: FormEvent) {
+    event.preventDefault(); if (!text.trim() || busy) return
+    setBusy(true)
+    try {
+      if (role === 'BOSS' && commandMode) await onCommand(text.trim(), urgent)
+      else await onChat(text.trim(), reply || undefined)
+      setText(''); setReply(null)
+    } finally { setBusy(false) }
+  }
+  async function submitReport(event: FormEvent) {
+    event.preventDefault(); if (!reporting || !reportNote.trim()) return
+    setBusy(true)
+    try { await onDone(reporting, reportNote); setReporting(null); setReportNote('') } finally { setBusy(false) }
+  }
+  const commandCounts = (id: string) => {
+    const list = responses.filter(r => r.commandId === id)
+    return { ready: list.filter(r => r.status === 'READY').length, done: list.filter(r => r.status === 'DONE').length, list }
+  }
+  return <section className="conversation-panel">
+    <div className="conversation-heading"><div><div className="eyebrow muted">RUANG AKTIF</div><h2>{team.name}</h2><p><span className="online-dot" /> {members.length} anggota <span className="heading-sep">·</span> Percakapan tim</p></div><div className="conversation-avatars">{members.slice(0, 4).map(m => <Avatar key={m.id} name={m.displayName} photo={m.photoUrl} size={30} />)}{members.length > 4 && <span className="avatar-more">+{members.length - 4}</span>}</div></div>
+    <div className="message-stream">
+      {messages.length === 0 && <div className="empty-stream"><div className="empty-message-art"><span>✳</span><span>↗</span><span>●</span></div><h3>Ruang ini siap dipakai.</h3><p>Mulai dengan menyapa tim atau bagikan tugas pertama.</p></div>}
+      {messages.map(message => {
+        const own = message.senderId === user.uid
+        if (message.type === 'COMMAND') {
+          const count = commandCounts(message.id)
+          const mine = count.list.find(r => r.userId === user.uid)
+          return <article className="command-card" key={message.id}>
+            <div className="command-topline"><span className={`priority-label ${message.priority === 'URGENT' ? 'urgent' : ''}`}>{message.priority === 'URGENT' && <AlertTriangle size={12} />}{message.priority === 'URGENT' ? 'MENDESAK' : 'PERINTAH TIM'}</span><span className="message-time">{time(message.createdAt)}</span></div>
+            <p className="command-text">{message.text}</p>
+            <div className="command-by"><Avatar name={message.senderName} photo={message.senderPhotoUrl} size={23} /><span>Dari <strong>{message.senderName}</strong></span><span className="role-dot">·</span><span>{message.senderRole === 'BOSS' ? 'Pemilik' : 'Anggota'}</span></div>
+            <div className="command-progress"><div className="progress-summary"><span><b>{count.ready}</b> siap <i>·</i> <b>{count.done}</b>/{team.targetEmployees} selesai</span><span>{Math.round(Math.min(1, count.done / Math.max(1, team.targetEmployees)) * 100)}%</span></div><div className="progress-track"><span style={{ width: `${Math.min(100, count.done / Math.max(1, team.targetEmployees) * 100)}%` }} /></div></div>
+            <div className="command-actions">{role === 'EMPLOYEE' && message.senderId !== user.uid && (!mine ? <button className="action-button ready-button" onClick={() => void onReady(message)}><Check size={15} /> Siap mengerjakan</button> : mine.status === 'READY' ? <button className="action-button done-button" onClick={() => { setReporting(message); setReportNote('') }}><CircleCheck size={15} /> Laporkan selesai</button> : <span className="response-pill done"><CheckCheck size={14} /> Sudah dilaporkan</span>)}<details className="progress-details"><summary>{count.list.length} respons tim</summary><div className="response-popover">{count.list.length ? count.list.map(r => <div className="response-line" key={r.id}><Avatar name={r.displayName} photo={r.photoUrl} size={24} /><span>{r.displayName}</span><span className={`response-pill ${r.status.toLowerCase()}`}>{r.status === 'DONE' ? 'Selesai' : 'Siap'}</span>{r.reportNote && <small>{r.reportNote}</small>}</div>) : <p>Belum ada respons.</p>}</div></details></div>
+          </article>
+        }
+        if (message.type === 'STATUS_UPDATE') return <div className={`status-message ${own ? 'own' : ''}`} key={message.id}><span className={`status-symbol ${message.responseAction === 'DONE' ? 'is-done' : ''}`}>{message.responseAction === 'DONE' ? <CheckCheck size={16} /> : <Clock3 size={16} />}</span><div><strong>{own ? 'Kamu' : message.senderName} {message.responseAction === 'DONE' ? 'melaporkan tugas selesai' : 'siap mengerjakan tugas'}</strong><p>{message.text}</p><small>{time(message.createdAt)}</small></div></div>
+        return <div className={`chat-row ${own ? 'own' : ''}`} key={message.id}><Avatar name={message.senderName} photo={message.senderPhotoUrl} size={34} /><div className="chat-body"><div className="chat-meta"><strong>{own ? 'Kamu' : message.senderName}</strong>{message.senderRole === 'BOSS' && <span className="role-badge">PEMILIK</span>}<time>{time(message.createdAt)}</time></div>{message.replyToText && <div className="quoted-message"><strong>{message.replyToSenderName}</strong><span>{message.replyToText}</span></div>}<div className="chat-bubble">{message.text}</div><button className="reply-link" onClick={() => setReply(message)}><CornerUpLeft size={13} /> Balas</button></div></div>
+      })}
+      <div ref={bottomRef} />
+    </div>
+    <form className="composer" onSubmit={send}>
+      {reply && <div className="reply-preview"><CornerUpLeft size={14} /><span><strong>Membalas {reply.senderName}</strong>{reply.text.slice(0, 84)}</span><button type="button" onClick={() => setReply(null)} aria-label="Batalkan balasan"><X size={15} /></button></div>}
+      {role === 'BOSS' && <div className="composer-modes"><button type="button" className={commandMode ? 'mode-active' : ''} onClick={() => setCommandMode(true)}><span className="mode-dot command-dot" /> Perintah</button><button type="button" className={!commandMode ? 'mode-active' : ''} onClick={() => setCommandMode(false)}><span className="mode-dot chat-dot" /> Pesan</button>{commandMode && <button type="button" className={`urgent-toggle ${urgent ? 'on' : ''}`} onClick={() => setUrgent(v => !v)}><AlertTriangle size={13} /> Mendesak</button>}</div>}
+      <div className="composer-row"><textarea value={text} onChange={e => setText(e.target.value.slice(0, 1500))} placeholder={role === 'BOSS' && commandMode ? 'Tulis tugas untuk tim…' : 'Tulis pesan untuk tim…'} rows={1} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} /><span className="char-count">{text.length}/1500</span><button className="send-button" aria-label="Kirim" disabled={!text.trim() || busy}><Send size={17} /></button></div>
+    </form>
+    {reporting && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setReporting(null) }}><form className="report-modal" onSubmit={submitReport}><button type="button" className="modal-close" onClick={() => setReporting(null)} aria-label="Tutup"><X size={18} /></button><div className="modal-icon green"><CheckCheck size={20} /></div><div className="eyebrow muted">LAPORAN TUGAS</div><h3>Bagaimana hasilnya?</h3><p className="modal-context">{reporting.text}</p><textarea value={reportNote} onChange={e => setReportNote(e.target.value.slice(0, 1000))} placeholder="Tulis catatan penyelesaian…" maxLength={1000} rows={4} autoFocus /><div className="modal-footer"><span>{reportNote.length}/1000</span><button className="primary-button" disabled={!reportNote.trim() || busy}>{busy ? 'Menyimpan…' : 'Kirim laporan'}<Check size={15} /></button></div></form></div>}
+  </section>
+}

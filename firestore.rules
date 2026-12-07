@@ -1,0 +1,296 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function getTeam(teamId) {
+      return get(/databases/$(database)/documents/teams/$(teamId));
+    }
+
+    function getTeamAfter(teamId) {
+      return getAfter(/databases/$(database)/documents/teams/$(teamId));
+    }
+
+    function isTeamMember(teamId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/teams/$(teamId)) &&
+        request.auth.uid in getTeam(teamId).data.memberUids;
+    }
+
+    function isTeamOwner(teamId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/teams/$(teamId)) &&
+        getTeam(teamId).data.ownerId == request.auth.uid;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        (!('activeTeamId' in data) || isValidId(data.activeTeamId));
+    }
+
+    function isValidTeamInvite(data) {
+      return isValidId(data.teamId) &&
+        data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 60 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128;
+    }
+
+    function isValidTeam(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.joinCode is string && data.joinCode.size() >= 4 && data.joinCode.size() <= 16 &&
+        data.joinCode.matches('^[A-Z0-9]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+        data.targetEmployees is int && data.targetEmployees >= 1 && data.targetEmployees <= 100 &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+        data.memberUids[0] is string;
+    }
+
+    function isValidMember(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.role in ['BOSS', 'EMPLOYEE'];
+    }
+
+    function isValidMessage(data) {
+      return data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        (!('senderPhotoUrl' in data) || (data.senderPhotoUrl is string && data.senderPhotoUrl.size() <= 500)) &&
+        data.senderRole in ['BOSS', 'EMPLOYEE'] &&
+        data.type in ['CHAT', 'COMMAND', 'STATUS_UPDATE'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1500 &&
+        (!('priority' in data) || data.priority in ['NORMAL', 'URGENT']) &&
+        (!('commandId' in data) || isValidId(data.commandId)) &&
+        (!('responseAction' in data) || data.responseAction in ['READY', 'DONE']) &&
+        (!('replyToId' in data) || isValidId(data.replyToId)) &&
+        (!('replyToSenderName' in data) || (data.replyToSenderName is string && data.replyToSenderName.size() <= 80)) &&
+        (!('replyToText' in data) || (data.replyToText is string && data.replyToText.size() <= 300));
+    }
+
+    function isValidTaskResponse(data) {
+      return isValidId(data.commandId) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.status in ['READY', 'DONE'] &&
+        (!('reportNote' in data) || (data.reportNote is string && data.reportNote.size() <= 1000)) &&
+        (!('readyAt' in data) || (data.readyAt is timestamp && data.readyAt <= request.time)) &&
+        (!('completedAt' in data) || (data.completedAt is timestamp && data.completedAt <= request.time));
+    }
+
+    // --- 1. Private User Profiles ---
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'activeTeamId', 'createdAt', 'updatedAt']) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'activeTeamId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- 2. Secret Join Code Lookup (No PII, No List) ---
+    match /teamInvites/{joinCode} {
+      allow get: if isSignedIn() && isValidId(joinCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(joinCode) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['teamId', 'teamName', 'ownerId', 'createdAt']) &&
+        incoming().keys().hasOnly(['teamId', 'teamName', 'ownerId', 'createdAt']) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        isValidTeamInvite(incoming());
+
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // --- 3. Team Workspaces ---
+    match /teams/{teamId} {
+      allow get: if isSignedIn() &&
+        isValidId(teamId) &&
+        (existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids);
+
+      allow list: if isSignedIn() &&
+        (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(teamId) &&
+        incoming().ownerId == request.auth.uid &&
+        request.auth.uid in incoming().memberUids &&
+        incoming().memberUids.size() == 1 &&
+        incoming().keys().hasAll(['name', 'joinCode', 'ownerId', 'ownerName', 'targetEmployees', 'memberUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'joinCode', 'ownerId', 'ownerName', 'targetEmployees', 'memberUids', 'createdAt', 'updatedAt']) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        isValidTeam(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(teamId) &&
+        isValidTeam(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().joinCode == existing().joinCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        (
+          // Action 1: Owner updates team settings or members
+          (existing().ownerId == request.auth.uid &&
+            incoming().ownerId in incoming().memberUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'targetEmployees', 'memberUids', 'updatedAt'])) ||
+          // Action 2: Employee joins using valid invite code and atomically registers member profile
+          (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+            request.auth.uid in incoming().memberUids &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+            exists(/databases/$(database)/documents/teamInvites/$(existing().joinCode)) &&
+            existsAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)))
+        );
+
+      allow delete: if isSignedIn() && isValidId(teamId) && existing().ownerId == request.auth.uid;
+
+      // --- 4. Team Members Subcollection ---
+      match /members/{memberId} {
+        allow get: if isValidId(teamId) && isValidId(memberId) && isTeamMember(teamId);
+        allow list: if isValidId(teamId) && isTeamMember(teamId);
+
+        allow create: if isSignedIn() &&
+          isValidId(teamId) &&
+          isValidId(memberId) &&
+          request.auth.uid == memberId &&
+          incoming().userId == request.auth.uid &&
+          request.auth.uid in getTeamAfter(teamId).data.memberUids &&
+          ((incoming().role == 'BOSS' && getTeamAfter(teamId).data.ownerId == request.auth.uid) ||
+           incoming().role == 'EMPLOYEE') &&
+          incoming().keys().hasAll(['userId', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'role', 'createdAt', 'updatedAt']) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          isValidMember(incoming());
+
+        allow update: if isSignedIn() &&
+          isValidId(teamId) &&
+          isValidId(memberId) &&
+          isTeamMember(teamId) &&
+          isValidMember(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          (
+            // Self profile update (cannot escalate role)
+            (request.auth.uid == memberId &&
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])) ||
+            // Owner promotes/demotes member role
+            (isTeamOwner(teamId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn() &&
+          isValidId(teamId) &&
+          isValidId(memberId) &&
+          (request.auth.uid == memberId || isTeamOwner(teamId));
+      }
+
+      // --- 5. Real-time Chat Messages & Broadcast Commands ---
+      match /messages/{messageId} {
+        allow get: if isValidId(teamId) && isValidId(messageId) && isTeamMember(teamId);
+        allow list: if isValidId(teamId) && isTeamMember(teamId);
+
+        allow create: if isSignedIn() &&
+          isValidId(teamId) &&
+          isValidId(messageId) &&
+          isTeamMember(teamId) &&
+          incoming().senderId == request.auth.uid &&
+          (incoming().type != 'COMMAND' ||
+            getTeam(teamId).data.ownerId == request.auth.uid ||
+            get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'BOSS') &&
+          incoming().keys().hasAll(['senderId', 'senderName', 'senderRole', 'type', 'text', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['senderId', 'senderName', 'senderPhotoUrl', 'senderRole', 'type', 'text', 'priority', 'commandId', 'responseAction', 'replyToId', 'replyToSenderName', 'replyToText', 'createdAt', 'updatedAt']) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          isValidMessage(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() &&
+          isValidId(teamId) &&
+          isValidId(messageId) &&
+          (existing().senderId == request.auth.uid || isTeamOwner(teamId));
+      }
+
+      // --- 6. Employee Task Responses (Ready / Completion Report) ---
+      match /taskResponses/{responseId} {
+        allow get: if isValidId(teamId) && isValidId(responseId) && isTeamMember(teamId);
+        allow list: if isValidId(teamId) && isTeamMember(teamId);
+
+        allow create: if isSignedIn() &&
+          isValidId(teamId) &&
+          isValidId(responseId) &&
+          isTeamMember(teamId) &&
+          incoming().userId == request.auth.uid &&
+          responseId == (incoming().commandId + '_' + request.auth.uid) &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/messages/$(incoming().commandId)) &&
+          incoming().keys().hasAll(['commandId', 'userId', 'displayName', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['commandId', 'userId', 'displayName', 'photoUrl', 'status', 'reportNote', 'readyAt', 'completedAt', 'createdAt', 'updatedAt']) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          isValidTaskResponse(incoming());
+
+        allow update: if isSignedIn() &&
+          isValidId(teamId) &&
+          isValidId(responseId) &&
+          isTeamMember(teamId) &&
+          existing().userId == request.auth.uid &&
+          isValidTaskResponse(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().commandId == existing().commandId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          (existing().status != 'DONE' || isTeamOwner(teamId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'status', 'reportNote', 'readyAt', 'completedAt', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(teamId) && isValidId(responseId) && isTeamOwner(teamId);
+      }
+    }
+  }
+}
