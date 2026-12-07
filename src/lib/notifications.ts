@@ -79,6 +79,13 @@ export function setAppBadgeCount(count: number) {
   }
 }
 
+// renotify/vibrate didukung browser (khususnya Android/Chrome) tetapi
+// belum ada di tipe NotificationOptions bawaan TypeScript.
+type ExtendedNotificationOptions = NotificationOptions & {
+  renotify?: boolean
+  vibrate?: number[]
+}
+
 interface ShowOptions {
   title: string
   body: string
@@ -92,7 +99,7 @@ interface ShowOptions {
 export async function showBrowserNotification({ title, body, tag, url, onClick }: ShowOptions) {
   if (notificationPermission() !== 'granted') return
   const icon = `${import.meta.env.BASE_URL}favicon.svg`
-  const options: NotificationOptions = {
+  const options: ExtendedNotificationOptions = {
     body,
     tag,
     icon,
