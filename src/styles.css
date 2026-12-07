@@ -182,3 +182,89 @@ img,video{max-width:100%}
   .auth-panel{padding:20px 16px}
   .setup-content{width:calc(100% - 24px)}
 }
+
+/* --- Ruang chat gaya WhatsApp, full layar --- */
+.workspace-main.page-chat{display:flex;flex-direction:column}
+.workspace-main.page-chat .conversation-panel{flex:1;min-height:0;width:100%;max-width:none;height:auto;margin:0;border:0;border-radius:0;box-shadow:none;background:#ece5dd}
+.wa-header{background:#075e54;color:#fff;border-bottom:0;padding:10px 16px;min-height:64px}
+.wa-header .avatar{box-shadow:0 0 0 2px rgba(255,255,255,.25)}
+.wa-header-copy{flex:1;min-width:0}
+.wa-header h2{color:#fff;font-size:17px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-header p{color:#c8e6e0;font-size:12px;margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-header .online-dot{background:#25d366}
+.wa-header .delete-history-button{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.35);color:#fff}
+.wa-header .delete-history-button:hover{background:rgba(255,255,255,.22)}
+.message-stream{background-color:#ece5dd;background-image:radial-gradient(rgba(7,94,84,.07) 1.2px,transparent 1.3px),radial-gradient(rgba(7,94,84,.05) 1px,transparent 1.1px);background-size:26px 26px,18px 18px;background-position:0 0,9px 12px;padding:14px clamp(10px,4vw,64px);gap:6px}
+.wa-day-sep{display:flex;justify-content:center;margin:10px 0 8px}
+.wa-day-sep span{background:#fdf3c6;color:#54656f;font-size:11.5px;font-weight:600;padding:5px 12px;border-radius:8px;box-shadow:0 1px 1px rgba(11,20,26,.13)}
+.chat-row{max-width:min(78%,640px);gap:7px;align-items:flex-end}
+.chat-row.own{align-self:flex-end}
+.chat-body{display:flex;flex-direction:column;min-width:0}
+.chat-row.own .chat-body{align-items:flex-end}
+.wa-bubble{position:relative;border:0;border-radius:8px;box-shadow:0 1px 1px rgba(11,20,26,.13);padding:7px 9px 5px;font-size:14.5px;line-height:1.45;color:#111b21;overflow-wrap:anywhere;white-space:pre-wrap}
+.wa-in{background:#fff;border-top-left-radius:0}
+.wa-own{background:#d9fdd3;border-top-right-radius:0}
+.wa-in:before{content:'';position:absolute;left:-7px;top:0;border:4px solid transparent;border-top-color:#fff;border-right-color:#fff}
+.wa-own:before{content:'';position:absolute;right:-7px;top:0;border:4px solid transparent;border-top-color:#d9fdd3;border-left-color:#d9fdd3}
+.wa-sender{font-size:13px;font-weight:700;margin-bottom:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wa-meta{float:right;margin:8px 0 0 12px;font-size:11px;color:#667781;display:inline-flex;align-items:center;gap:3px;line-height:1}
+.wa-check{color:#53bdeb}
+.chat-bubble .quoted-message{background:rgba(7,94,84,.08);border-left:4px solid #06cf9c;border-radius:6px;padding:6px 8px;margin:2px 0 6px}
+.chat-row-actions{opacity:.75}
+.reply-link{opacity:1;color:#54656f;font-size:11.5px;font-weight:600}
+.command-card.wa-bubble{align-self:flex-start;width:min(88%,640px);margin:4px 0 4px 7px;padding:9px 11px 7px}
+.command-card.wa-own{align-self:flex-end;margin:4px 7px 4px 0}
+.command-card:before{display:none}
+.command-card.wa-in:before,.command-card.wa-own:before{display:block}
+.command-card .priority-label{color:#075e54;font-size:11px}
+.command-card .priority-label.urgent{color:#b91c1c}
+.command-text{font-size:15px;font-weight:600;margin:6px 0 4px;color:#111b21}
+.command-by{font-size:12px;color:#54656f}
+.command-progress{border-top:1px solid rgba(7,94,84,.14);margin-top:9px;padding-top:8px}
+.progress-summary{font-size:12px;color:#54656f}
+.progress-track{background:rgba(7,94,84,.15)}
+.progress-track span{background:#00a884}
+.command-actions{flex-wrap:wrap;margin-top:9px}
+.action-button{min-height:40px;padding:8px 14px;font-size:13px;font-weight:700;border-radius:99px}
+.ready-button{background:#00a884;color:#fff}
+.ready-button:hover{background:#008f72}
+.done-button{background:#075e54;color:#fff}
+.done-button:hover{background:#064e46}
+.progress-details summary{font-size:12.5px;color:#54656f;font-weight:600}
+.status-message.wa-bubble{max-width:min(84%,560px);margin:3px 0 3px 7px;align-items:flex-start}
+.status-message.wa-own{margin:3px 7px 3px 0}
+.status-message strong{font-size:13px;color:#111b21}
+.status-message p{font-size:13.5px;color:#3b4a54}
+.composer{background:#f0f2f5;border-top:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+.composer-modes{margin:0 2px 7px}
+.composer-modes button{font-size:12.5px;border-radius:99px;padding:7px 12px;background:#fff}
+.composer-modes button.mode-active{background:#d9fdd3;color:#075e54}
+.composer-row{border:0;border-radius:26px;background:#fff;padding:6px 6px 6px 16px;box-shadow:0 1px 2px rgba(11,20,26,.12);min-height:52px;align-items:center}
+.composer-row:focus-within{box-shadow:0 1px 3px rgba(11,20,26,.18)}
+.composer-row textarea{font-size:15.5px;padding:6px 44px 6px 0;color:#111b21}
+.composer-row textarea::placeholder{color:#8696a0}
+.char-count{right:58px;bottom:7px}
+.send-button{width:46px;height:46px;border-radius:50%;background:#00a884;color:#fff;box-shadow:0 2px 6px rgba(0,168,132,.35)}
+.send-button:hover:not(:disabled){background:#008f72}
+.send-button:disabled{opacity:.55}
+.reply-preview{background:#fff;border-left:4px solid #06cf9c;border-radius:8px}
+.empty-stream{background:rgba(255,255,255,.75);border-radius:12px;padding:28px 18px;align-self:center;margin:auto}
+@media(max-width:600px){
+  .workspace-main.page-chat{height:100dvh;padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+  .workspace-main.page-chat .conversation-panel{width:100vw;max-width:100vw}
+  .wa-header{padding:8px 12px;min-height:60px;flex-wrap:nowrap}
+  .wa-header .avatar{width:40px!important;height:40px!important}
+  .wa-header h2{font-size:16.5px}
+  .wa-header p{font-size:11.5px}
+  .conversation-avatars{display:none}
+  .delete-history-button{min-height:40px;padding:0 9px;font-size:11px}
+  .message-stream{padding:10px 12px 12px;gap:5px}
+  .chat-row{max-width:86%}
+  .command-card.wa-bubble{width:min(92%,640px)}
+  .wa-bubble{font-size:14.5px}
+  .composer{padding:7px 8px 8px}
+  .composer-row{min-height:50px;border-radius:25px}
+  .composer-row textarea{font-size:16px}
+  .send-button{width:46px;height:46px}
+  .char-count{display:none}
+}
