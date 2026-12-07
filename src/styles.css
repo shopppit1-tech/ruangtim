@@ -35,3 +35,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .mobile-nav{backdrop-filter:blur(14px);background:rgba(255,255,255,.92)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:.01ms!important}}
 
+
+/* Logout access: visible on desktop, tablet, and mobile. */
+.topbar-signout{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid #fecaca;border-radius:9px;background:#fff;color:#b91c1c;font-size:11px;font-weight:700;cursor:pointer}
+.topbar-signout:hover{background:#fef2f2}
+.side-user .side-signout{width:auto;height:34px;display:inline-flex;align-items:center;gap:5px;padding:0 8px;border-radius:8px;color:#b91c1c;font-size:10px;font-weight:700;cursor:pointer}
+.side-user .side-signout:hover{background:#fef2f2;color:#991b1b}
+.account-card{border:1px solid #e2e8f0;background:#ffffff;border-radius:13px;padding:17px}
+.account-signout{width:100%;min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid #fecaca;border-radius:10px;background:#fff;color:#b91c1c;font-size:12px;font-weight:800;cursor:pointer}
+.account-signout:hover{background:#fef2f2}
+.mobile-nav .mobile-signout{color:#b91c1c}
+@media(max-width:820px){.side-user .side-signout{display:none}}
+@media(max-width:600px){.topbar-signout{min-height:34px;padding:0 9px;font-size:10px}.account-card{padding:14px}}

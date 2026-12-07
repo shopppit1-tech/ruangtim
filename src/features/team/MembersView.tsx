@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy, Crown, KeyRound, MoreHorizontal, Save, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react'
+import { Copy, Crown, KeyRound, LogOut, MoreHorizontal, Save, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react'
 import type { User } from 'firebase/auth'
 import type { Team, TeamMember } from '../../types/models'
 import { Avatar } from '../../components/Avatar'
@@ -12,9 +12,10 @@ interface Props {
   onRole: (uid: string, role: TeamMember['role']) => Promise<void>
   onRemove: (uid: string) => Promise<void>
   flash: (message: string) => void
+  onSignOut: () => void
 }
 
-export function MembersView({ user, team, members, onSave, onRole, onRemove, flash }: Props) {
+export function MembersView({ user, team, members, onSave, onRole, onRemove, flash, onSignOut }: Props) {
   const isOwner = team.ownerId === user.uid
   const [name, setName] = useState(team.name)
   const [target, setTarget] = useState(team.targetEmployees)
@@ -72,6 +73,10 @@ export function MembersView({ user, team, members, onSave, onRole, onRemove, fla
           <p>Bagikan kode unik ini kepada anggota yang akan bergabung ke ruang tim.</p>
           <button className="invite-code" onClick={() => void copyCode()}><span>{team.joinCode}</span><Copy size={17} /></button>
           <div className="invite-foot"><UserPlus size={15} /> Anggota akan masuk sebagai karyawan.</div>
+        </div>
+        <div className="account-card">
+          <div className="section-heading"><div><h3>Akun kamu</h3><p>{user.displayName || 'Akun Google'}{user.email ? ` · ${user.email}` : ''}</p></div></div>
+          <button className="account-signout" onClick={onSignOut}><LogOut size={16} /> Keluar dari akun</button>
         </div>
         <div className="team-settings-card">
           <div className="section-heading"><div><h3>Pengaturan ruang</h3><p>{isOwner ? 'Kelola informasi dan target tim.' : 'Ringkasan pengaturan tim.'}</p></div></div>
