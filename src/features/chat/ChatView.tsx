@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { AlertTriangle, Check, CheckCheck, CircleCheck, Clock3, CornerUpLeft, Send, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCheck, CircleCheck, Clock3, CornerUpLeft, Send, Trash2, X } from 'lucide-react'
 import type { User } from 'firebase/auth'
 import type { MemberRole, TaskResponse, Team, TeamMember, TeamMessage } from '../../types/models'
 import { Avatar } from '../../components/Avatar'
@@ -8,10 +8,11 @@ interface Props {
   user: User; team: Team; role: MemberRole; messages: TeamMessage[]; members: TeamMember[]; responses: TaskResponse[]; unreadIds?: string[]
   onChat: (text: string, reply?: TeamMessage) => Promise<void>; onCommand: (text: string, urgent: boolean) => Promise<void>
   onReady: (command: TeamMessage) => Promise<void>; onDone: (command: TeamMessage, note: string) => Promise<void>
+  onDeleteMessage: (message: TeamMessage) => Promise<void>; onDeleteHistory: () => Promise<void>
 }
 const time = (date?: TeamMessage['createdAt']) => date?.toDate().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) || 'baru saja'
 
-export function ChatView({ user, team, role, messages, members, responses, unreadIds = [], onChat, onCommand, onReady, onDone }: Props) {
+export function ChatView({ user, team, role, messages, members, responses, unreadIds = [], onChat, onCommand, onReady, onDone, onDeleteMessage, onDeleteHistory }: Props) {
   const unread = new Set(unreadIds)
   const [text, setText] = useState('')
   const [commandMode, setCommandMode] = useState(role === 'BOSS')
@@ -20,6 +21,8 @@ export function ChatView({ user, team, role, messages, members, responses, unrea
   const [busy, setBusy] = useState(false)
   const [reporting, setReporting] = useState<TeamMessage | null>(null)
   const [reportNote, setReportNote] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState<TeamMessage | 'all' | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages.length])
   async function send(event: FormEvent) {
@@ -37,12 +40,24 @@ export function ChatView({ user, team, role, messages, members, responses, unrea
     try { await onDone(reporting, reportNote); setReporting(null); setReportNote('') } finally { setBusy(false) }
   }
   const isOwner = team.ownerId === user.uid
+  async function submitDelete() {
+    if (!confirmDelete || deleting) return
+    setDeleting(true)
+    try {
+      if (confirmDelete === 'all') await onDeleteHistory()
+      else await onDeleteMessage(confirmDelete)
+      setConfirmDelete(null)
+    } finally { setDeleting(false) }
+  }
+  const deleteButton = (message: TeamMessage) => (isOwner || message.senderId === user.uid)
+    ? <button type="button" className="delete-message-button" onClick={() => setConfirmDelete(message)} aria-label="Hapus pesan ini"><Trash2 size={14} /> Hapus</button>
+    : null
   const commandCounts = (id: string) => {
     const list = responses.filter(r => r.commandId === id)
     return { ready: list.filter(r => r.status === 'READY').length, done: list.filter(r => r.status === 'DONE').length, list }
   }
   return <section className="conversation-panel">
-    <div className="conversation-heading"><div><div className="eyebrow muted">RUANG AKTIF</div><h2>{team.name}</h2><p><span className="online-dot" /> {members.length} anggota <span className="heading-sep">·</span> {isOwner ? 'Perintahmu ke semua anggota; semua balasan hanya terlihat olehmu' : 'Perintah pemilik & balasanmu saja — balasanmu hanya dilihat pemilik'}</p></div><div className="conversation-avatars">{members.slice(0, 4).map(m => <Avatar key={m.id} name={m.displayName} photo={m.photoUrl} size={30} />)}{members.length > 4 && <span className="avatar-more">+{members.length - 4}</span>}</div></div>
+    <div className="conversation-heading"><div><div className="eyebrow muted">RUANG AKTIF</div><h2>{team.name}</h2><p><span className="online-dot" /> {members.length} anggota <span className="heading-sep">·</span> {isOwner ? 'Perintahmu ke semua anggota; semua balasan hanya terlihat olehmu' : 'Perintah pemilik & balasanmu saja — balasanmu hanya dilihat pemilik'}</p></div>{isOwner && messages.length > 0 && <button type="button" className="delete-history-button" onClick={() => setConfirmDelete('all')}><Trash2 size={15} /> Hapus riwayat</button>}<div className="conversation-avatars">{members.slice(0, 4).map(m => <Avatar key={m.id} name={m.displayName} photo={m.photoUrl} size={30} />)}{members.length > 4 && <span className="avatar-more">+{members.length - 4}</span>}</div></div>
     <div className="message-stream">
       {messages.length === 0 && <div className="empty-stream"><div className="empty-message-art"><span>✳</span><span>↗</span><span>●</span></div><h3>Ruang ini siap dipakai.</h3><p>Mulai dengan menyapa tim atau bagikan tugas pertama.</p></div>}
       {messages.map(message => {
@@ -56,11 +71,11 @@ export function ChatView({ user, team, role, messages, members, responses, unrea
             <p className="command-text">{message.text}</p>
             <div className="command-by"><Avatar name={message.senderName} photo={message.senderPhotoUrl} size={23} /><span>Dari <strong>{message.senderName}</strong></span><span className="role-dot">·</span><span>{message.senderRole === 'BOSS' ? 'Pemilik' : 'Anggota'}</span></div>
             <div className="command-progress"><div className="progress-summary"><span><b>{count.ready}</b> siap <i>·</i> <b>{count.done}</b>/{team.targetEmployees} selesai</span><span>{Math.round(Math.min(1, count.done / Math.max(1, team.targetEmployees)) * 100)}%</span></div><div className="progress-track"><span style={{ width: `${Math.min(100, count.done / Math.max(1, team.targetEmployees) * 100)}%` }} /></div></div>
-            <div className="command-actions">{role === 'EMPLOYEE' && message.senderId !== user.uid && (!mine ? <button className="action-button ready-button" onClick={() => void onReady(message)}><Check size={15} /> Siap mengerjakan</button> : mine.status === 'READY' ? <button className="action-button done-button" onClick={() => { setReporting(message); setReportNote('') }}><CircleCheck size={15} /> Laporkan selesai</button> : <span className="response-pill done"><CheckCheck size={14} /> Sudah dilaporkan</span>)}<details className="progress-details"><summary>{count.list.length} {isOwner ? 'respons tim' : 'respons kamu'}</summary><div className="response-popover">{count.list.length ? count.list.map(r => <div className="response-line" key={r.id}><Avatar name={r.displayName} photo={r.photoUrl} size={24} /><span>{r.displayName}</span><span className={`response-pill ${r.status.toLowerCase()}`}>{r.status === 'DONE' ? 'Selesai' : 'Siap'}</span>{r.reportNote && <small>{r.reportNote}</small>}</div>) : <p>Belum ada respons.</p>}</div></details></div>
+            <div className="command-actions">{role === 'EMPLOYEE' && message.senderId !== user.uid && (!mine ? <button className="action-button ready-button" onClick={() => void onReady(message)}><Check size={15} /> Siap mengerjakan</button> : mine.status === 'READY' ? <button className="action-button done-button" onClick={() => { setReporting(message); setReportNote('') }}><CircleCheck size={15} /> Laporkan selesai</button> : <span className="response-pill done"><CheckCheck size={14} /> Sudah dilaporkan</span>)}{isOwner && deleteButton(message)}<details className="progress-details"><summary>{count.list.length} {isOwner ? 'respons tim' : 'respons kamu'}</summary><div className="response-popover">{count.list.length ? count.list.map(r => <div className="response-line" key={r.id}><Avatar name={r.displayName} photo={r.photoUrl} size={24} /><span>{r.displayName}</span><span className={`response-pill ${r.status.toLowerCase()}`}>{r.status === 'DONE' ? 'Selesai' : 'Siap'}</span>{r.reportNote && <small>{r.reportNote}</small>}</div>) : <p>Belum ada respons.</p>}</div></details></div>
           </article>
         }
-        if (message.type === 'STATUS_UPDATE') return <div className={`status-message ${own ? 'own' : ''}`} key={message.id}><span className={`status-symbol ${message.responseAction === 'DONE' ? 'is-done' : ''}`}>{message.responseAction === 'DONE' ? <CheckCheck size={16} /> : <Clock3 size={16} />}</span><div><strong>{own ? 'Kamu' : message.senderName} {message.responseAction === 'DONE' ? 'melaporkan tugas selesai' : 'siap mengerjakan tugas'}{unread.has(message.id) && <span className="new-label">BARU</span>}</strong><p>{message.text}</p><small>{time(message.createdAt)}</small></div></div>
-        return <div className={`chat-row ${own ? 'own' : ''}`} key={message.id}><Avatar name={message.senderName} photo={message.senderPhotoUrl} size={34} /><div className="chat-body"><div className="chat-meta"><strong>{own ? 'Kamu' : message.senderName}</strong>{message.senderRole === 'BOSS' && <span className="role-badge">PEMILIK</span>}{unread.has(message.id) && <span className="new-label">BARU</span>}<time>{time(message.createdAt)}</time></div>{message.replyToText && <div className="quoted-message"><strong>{message.replyToSenderName}</strong><span>{message.replyToText}</span></div>}<div className="chat-bubble">{message.text}</div><button className="reply-link" onClick={() => setReply(message)}><CornerUpLeft size={13} /> Balas</button></div></div>
+        if (message.type === 'STATUS_UPDATE') return <div className={`status-message ${own ? 'own' : ''}`} key={message.id}><span className={`status-symbol ${message.responseAction === 'DONE' ? 'is-done' : ''}`}>{message.responseAction === 'DONE' ? <CheckCheck size={16} /> : <Clock3 size={16} />}</span><div><strong>{own ? 'Kamu' : message.senderName} {message.responseAction === 'DONE' ? 'melaporkan tugas selesai' : 'siap mengerjakan tugas'}{unread.has(message.id) && <span className="new-label">BARU</span>}</strong><p>{message.text}</p><small>{time(message.createdAt)}</small></div>{isOwner && deleteButton(message)}</div>
+        return <div className={`chat-row ${own ? 'own' : ''}`} key={message.id}><Avatar name={message.senderName} photo={message.senderPhotoUrl} size={34} /><div className="chat-body"><div className="chat-meta"><strong>{own ? 'Kamu' : message.senderName}</strong>{message.senderRole === 'BOSS' && <span className="role-badge">PEMILIK</span>}{unread.has(message.id) && <span className="new-label">BARU</span>}<time>{time(message.createdAt)}</time></div>{message.replyToText && <div className="quoted-message"><strong>{message.replyToSenderName}</strong><span>{message.replyToText}</span></div>}<div className="chat-bubble">{message.text}</div><span className="chat-row-actions"><button className="reply-link" onClick={() => setReply(message)}><CornerUpLeft size={13} /> Balas</button>{deleteButton(message)}</span></div></div>
       })}
       <div ref={bottomRef} />
     </div>
@@ -70,5 +85,6 @@ export function ChatView({ user, team, role, messages, members, responses, unrea
       <div className="composer-row"><textarea value={text} onChange={e => setText(e.target.value.slice(0, 1500))} placeholder={role === 'BOSS' && commandMode ? 'Tulis tugas untuk semua anggota…' : isOwner ? 'Tulis pesan untuk semua anggota…' : 'Balas ke pemilik… hanya pemilik yang melihat'} rows={1} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} /><span className="char-count">{text.length}/1500</span><button className="send-button" aria-label="Kirim" disabled={!text.trim() || busy}><Send size={17} /></button></div>
     </form>
     {reporting && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setReporting(null) }}><form className="report-modal" onSubmit={submitReport}><button type="button" className="modal-close" onClick={() => setReporting(null)} aria-label="Tutup"><X size={18} /></button><div className="modal-icon green"><CheckCheck size={20} /></div><div className="eyebrow muted">LAPORAN TUGAS</div><h3>Bagaimana hasilnya?</h3><p className="modal-context">{reporting.text}</p><textarea value={reportNote} onChange={e => setReportNote(e.target.value.slice(0, 1000))} placeholder="Tulis catatan penyelesaian…" maxLength={1000} rows={4} autoFocus /><div className="modal-footer"><span>{reportNote.length}/1000</span><button className="primary-button" disabled={!reportNote.trim() || busy}>{busy ? 'Menyimpan…' : 'Kirim laporan'}<Check size={15} /></button></div></form></div>}
+    {confirmDelete && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !deleting) setConfirmDelete(null) }}><div className="report-modal delete-modal" role="alertdialog" aria-modal="true" aria-label="Konfirmasi hapus riwayat"><button type="button" className="modal-close" onClick={() => setConfirmDelete(null)} aria-label="Tutup" disabled={deleting}><X size={18} /></button><div className="modal-icon danger"><Trash2 size={20} /></div><div className="eyebrow muted">HAPUS RIWAYAT</div><h3>{confirmDelete === 'all' ? 'Hapus semua riwayat?' : 'Hapus pesan ini?'}</h3><p className="modal-context">{confirmDelete === 'all' ? 'Semua perintah, chat, balasan, dan status respons di ruang ini akan dihapus permanen untuk semua anggota. Tindakan ini tidak bisa dibatalkan.' : `“${confirmDelete.text.slice(0, 160)}” akan dihapus permanen${confirmDelete.type === 'COMMAND' ? ', termasuk respons siap/selesai terkait perintah ini' : ''}. Tindakan ini tidak bisa dibatalkan.`}</p><div className="modal-footer delete-modal-footer"><button type="button" className="outline-button" onClick={() => setConfirmDelete(null)} disabled={deleting}>Batal</button><button type="button" className="danger-button" onClick={() => void submitDelete()} disabled={deleting}><Trash2 size={15} /> {deleting ? 'Menghapus…' : confirmDelete === 'all' ? 'Ya, hapus semua' : 'Ya, hapus'}</button></div></div></div>}
   </section>
 }

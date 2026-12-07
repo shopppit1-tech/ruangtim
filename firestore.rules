@@ -323,7 +323,9 @@ service cloud.firestore {
           (existing().status != 'DONE' || isTeamOwner(teamId)) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'status', 'reportNote', 'readyAt', 'completedAt', 'updatedAt']);
 
-        allow delete: if isSignedIn() && isValidId(teamId) && isValidId(responseId) && isTeamOwner(teamId);
+        // Hapus respons: pemilik tim (bersih-bersih riwayat) atau pemilik respons itu sendiri.
+        allow delete: if isSignedIn() && isValidId(teamId) && isValidId(responseId) &&
+          (isTeamOwner(teamId) || existing().userId == request.auth.uid);
       }
     }
   }

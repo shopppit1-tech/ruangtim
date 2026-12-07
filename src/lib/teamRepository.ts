@@ -4,6 +4,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -232,6 +233,44 @@ export async function reportDone(user: User, teamId: string, command: TeamMessag
   const clean = note.trim().slice(0, 1000)
   if (!clean) throw new Error('Isi laporan selesai terlebih dahulu.')
   await writeStatusUpdate(user, teamId, command, role, 'DONE', clean, isOwner)
+}
+
+// --- Hapus riwayat perintah & chat ---
+// Pemilik boleh menghapus pesan/perintah apa pun beserta taskResponses dan
+// pesan status terkaitnya. Anggota biasa hanya boleh menghapus balasannya
+// sendiri (ditegakkan juga oleh firestore.rules: delete pesan hanya penulis
+// atau pemilik tim; delete taskResponses hanya pemilik atau pemilik respons).
+async function commitDeletes(refs: DocumentReference[]) {
+  // Batas satu writeBatch Firestore adalah 500 operasi.
+  for (let i = 0; i < refs.length; i += 450) {
+    const batch = writeBatch(db())
+    refs.slice(i, i + 450).forEach(ref => batch.delete(ref))
+    await batch.commit()
+  }
+}
+
+export async function deleteMessage(teamId: string, message: TeamMessage) {
+  const dbx = db()
+  const refs: DocumentReference[] = [doc(dbx, 'teams', teamId, 'messages', message.id)]
+  if (message.type === 'COMMAND') {
+    // Bersihkan respons siap/selesai dan pesan status perintah ini agar
+    // tidak jadi sampah yatim di Tugas/Ringkasan.
+    const responses = await getDocs(query(collection(dbx, 'teams', teamId, 'taskResponses'), where('commandId', '==', message.id)))
+    responses.docs.forEach(item => refs.push(item.ref))
+    const statusMessages = await getDocs(query(collection(dbx, 'teams', teamId, 'messages'), where('commandId', '==', message.id)))
+    statusMessages.docs.forEach(item => { if (item.id !== message.id) refs.push(item.ref) })
+  }
+  await commitDeletes(refs)
+}
+
+export async function deleteMessageHistory(teamId: string) {
+  const dbx = db()
+  const [messages, responses] = await Promise.all([
+    getDocs(collection(dbx, 'teams', teamId, 'messages')),
+    getDocs(collection(dbx, 'teams', teamId, 'taskResponses')),
+  ])
+  await commitDeletes([...messages.docs.map(item => item.ref), ...responses.docs.map(item => item.ref)])
+  return messages.size
 }
 
 export async function removeMember(teamId: string, memberUid: string) {
